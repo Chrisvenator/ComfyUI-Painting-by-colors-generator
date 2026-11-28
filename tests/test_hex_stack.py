@@ -58,11 +58,11 @@ class TestHexStackNodeParsing:
 
     def test_case_insensitive_parsing(self, hex_stack_node):
         """Test that hex parsing is case insensitive"""
-        mixed_case = "#aAbBcCdDeEfF\n#123ABC\n#abc123"
+        mixed_case = "#aAbBcC\n#123ABC\n#abc123\n#aAbBcCdDeEfF"  # last one is too long -> ignored
         hex_list, rgb_array = hex_stack_node.parse_hex_colors(mixed_case)
 
         assert len(hex_list) == 3
-        assert hex_list[0] == "#AABBCCDDEEFF"  # Should be normalized to uppercase
+        assert hex_list[0] == "#AABBCC"  # Should be normalized to uppercase
         assert hex_list[1] == "#123ABC"
         assert hex_list[2] == "#ABC123"
 
@@ -83,10 +83,11 @@ class TestHexStackNodeParsing:
 
     def test_hex_without_hash_prefix(self, hex_stack_node):
         """Test parsing hex colors without # prefix"""
+        # Bare 3-digit codes are rejected: too easy to confuse with plain numbers ("Color 123")
         no_hash = "FFFFFF\nF6D300\nABC"
         hex_list, rgb_array = hex_stack_node.parse_hex_colors(no_hash)
 
-        expected_hex = ["#FFFFFF", "#F6D300", "#AABBCC"]
+        expected_hex = ["#FFFFFF", "#F6D300"]
         assert hex_list == expected_hex
 
     def test_invalid_hex_colors_ignored(self, hex_stack_node):
@@ -189,7 +190,7 @@ class TestHexStackNodeTensorConversion:
         assert isinstance(tensor, torch.Tensor)
         assert tensor.shape == (1, 50, 100, 3)  # (batch, height, width, channels)
         assert tensor.dtype == torch.float32
-        assert torch.allclose(tensor[0, 0, 0], torch.tensor([1.0, 0.5, 0.0]), atol=1e-3)
+        assert torch.allclose(tensor[0, 0, 0], torch.tensor([1.0, 128 / 255, 0.0]), atol=1e-3)
 
     def test_pil_to_tensor_grayscale(self, hex_stack_node):
         """Test conversion of grayscale PIL image to tensor"""
@@ -220,7 +221,7 @@ class TestHexStackNodeIntegration:
         # Test hex_stack content
         assert len(hex_stack["hex_colors"]) == hex_stack["count"]
         assert len(hex_stack["rgb_colors"]) == hex_stack["count"]
-        assert hex_stack["count"] == 9  # Expected valid colors from sample
+        assert hex_stack["count"] == 10  # Expected valid colors from sample
         assert isinstance(hex_stack["rgb_colors"], np.ndarray)
         assert hex_stack["rgb_colors"].dtype == np.float32
 
@@ -236,7 +237,7 @@ class TestHexStackNodeIntegration:
 
         # Test hex_stack structure (should be same as with preview)
         assert isinstance(hex_stack, dict)
-        assert hex_stack["count"] == 9
+        assert hex_stack["count"] == 10
 
         # Preview should be minimal
         assert isinstance(preview_tensor, torch.Tensor)
@@ -313,7 +314,7 @@ class TestHexStackNodeRegression:
             hex_stack, preview_tensor = hex_stack_node.create_hex_stack(hex_input, True)
 
             # Check structure consistency
-            assert set(hex_stack.keys()) == {"hex_colors", "rgb_colors", "count"}
+            assert set(hex_stack.keys()) == {"hex_colors", "rgb_colors", "names", "count"}
             assert isinstance(hex_stack["hex_colors"], list)
             assert isinstance(hex_stack["rgb_colors"], np.ndarray)
             assert isinstance(hex_stack["count"], int)
@@ -355,6 +356,6 @@ class TestHexStackNodePerformance:
         combined_input = "\n".join(malformed_inputs + ["#FF0000"])  # Add one valid
         hex_stack, preview_tensor = hex_stack_node.create_hex_stack(combined_input, True)
 
-        # Should only parse the valid color
-        assert hex_stack["count"] == 1
-        assert hex_stack["hex_colors"] == ["#FF0000"]
+        # "##FF0000" and "#FF00GG" are rejected; a code surrounded by emoji is still a standalone token
+        assert hex_stack["count"] == 2
+        assert hex_stack["hex_colors"] == ["#FF0000", "#FF0000"]

@@ -299,17 +299,14 @@ class TestNodeIO:
         """Test that all-white numbers image produces no overlay"""
         all_white_numbers = torch.ones(1, 100, 100, 3)  # All white
 
-        with patch('builtins.print') as mock_print:
-            result = self.node.overlay_numbers(
-                self.input_tensor, all_white_numbers,
-                transparency=1.0, white_threshold=240,
-                blend_mode="replace", auto_scale=True, scaling_method="lanczos"
-            )
+        result = self.node.overlay_numbers(
+            self.input_tensor, all_white_numbers,
+            transparency=1.0, white_threshold=240,
+            blend_mode="replace", auto_scale=True, scaling_method="lanczos"
+        )
 
-        # Should warn about no non-white pixels
-        warning_printed = any("WARNING: No non-white pixels found" in str(call)
-                              for call in mock_print.call_args_list)
-        assert warning_printed
+        # Input must come back unchanged (up to 8-bit rounding)
+        assert torch.allclose(result[0], self.input_tensor, atol=1 / 255 + 1e-6)
 
     def test_transparency_effect(self):
         """Test that transparency parameter affects the output"""
