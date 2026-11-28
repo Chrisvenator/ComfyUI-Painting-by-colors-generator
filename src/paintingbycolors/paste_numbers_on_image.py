@@ -1,7 +1,9 @@
-import torch
-import numpy as np
-from PIL import Image
 import cv2
+import numpy as np
+import torch
+from PIL import Image
+
+from .utils import pil_to_tensor, tensor_to_pil
 
 
 class NumbersOverlayNode:
@@ -45,19 +47,11 @@ class NumbersOverlayNode:
 
     def tensor_to_pil(self, tensor):
         """Convert ComfyUI tensor to PIL Image"""
-        if len(tensor.shape) == 4:
-            tensor = tensor[0]
-        tensor = torch.clamp(tensor, 0, 1)
-        np_image = (tensor.cpu().numpy() * 255).astype(np.uint8)
-        return Image.fromarray(np_image)
+        return tensor_to_pil(tensor)
 
     def pil_to_tensor(self, pil_image):
         """Convert PIL Image to ComfyUI tensor format"""
-        np_image = np.array(pil_image).astype(np.float32) / 255.0
-        if len(np_image.shape) == 2:
-            np_image = np.stack([np_image] * 3, axis=2)
-        tensor = torch.from_numpy(np_image).unsqueeze(0)
-        return tensor
+        return pil_to_tensor(pil_image)
 
     def get_scaling_method(self, method_name):
         """Get PIL resampling method from string"""
@@ -74,10 +68,6 @@ class NumbersOverlayNode:
         numbers_array = np.array(numbers_img)
 
         # Debug: Print shape and sample values
-        print(f"Numbers array shape: {numbers_array.shape}")
-        print(f"Numbers array dtype: {numbers_array.dtype}")
-        print(f"Numbers array min/max: {numbers_array.min()}/{numbers_array.max()}")
-        print(f"White threshold: {white_threshold}")
 
         # Create mask for non-white pixels - check all channels
         if len(numbers_array.shape) == 3 and numbers_array.shape[2] == 3:
@@ -90,8 +80,6 @@ class NumbersOverlayNode:
             # Fallback
             non_white_mask = np.any(numbers_array < white_threshold, axis=-1)
 
-        print(f"Non-white mask shape: {non_white_mask.shape}")
-        print(f"Non-white pixels found: {np.sum(non_white_mask)}")
 
         return non_white_mask
 
@@ -136,14 +124,9 @@ class NumbersOverlayNode:
         if numbers_pil.mode != 'RGB':
             numbers_pil = numbers_pil.convert('RGB')
 
-        print(f"Input image size: {input_pil.size}")
-        print(f"Numbers image size: {numbers_pil.size}")
-        print(f"Input image mode: {input_pil.mode}")
-        print(f"Numbers image mode: {numbers_pil.mode}")
 
         # Scale numbers image to match input image size if needed
         if auto_scale and numbers_pil.size != input_pil.size:
-            print(f"Scaling numbers image from {numbers_pil.size} to {input_pil.size}")
             scaling_filter = self.get_scaling_method(scaling_method)
             numbers_pil = numbers_pil.resize(input_pil.size, scaling_filter)
 
@@ -151,8 +134,6 @@ class NumbersOverlayNode:
         input_array = np.array(input_pil)
         numbers_array = np.array(numbers_pil)
 
-        print(f"Input array shape: {input_array.shape}, dtype: {input_array.dtype}")
-        print(f"Numbers array shape: {numbers_array.shape}, dtype: {numbers_array.dtype}")
 
         # Handle size mismatch if auto_scale is disabled
         if not auto_scale and numbers_pil.size != input_pil.size:
@@ -163,13 +144,11 @@ class NumbersOverlayNode:
             if numbers_h > input_h or numbers_w > input_w:
                 # Crop numbers image
                 numbers_array = numbers_array[:input_h, :input_w]
-                print(f"Cropped numbers array to: {numbers_array.shape}")
             elif numbers_h < input_h or numbers_w < input_w:
                 # Pad numbers image with white
                 padded = np.full((input_h, input_w, 3), 255, dtype=np.uint8)
                 padded[:numbers_h, :numbers_w] = numbers_array
                 numbers_array = padded
-                print(f"Padded numbers array to: {numbers_array.shape}")
 
         # Create mask for non-white pixels in numbers image
         non_white_mask = self.create_mask_from_image(Image.fromarray(numbers_array), white_threshold)
@@ -179,8 +158,6 @@ class NumbersOverlayNode:
 
         # Apply overlay only where there are non-white pixels in the numbers image
         if np.any(non_white_mask):
-            print(f"Applying overlay to {np.sum(non_white_mask)} pixels")
-
             if blend_mode == "replace" and transparency == 1.0:
                 # Simple replacement for better performance
                 result_array[non_white_mask] = numbers_array[non_white_mask]
@@ -193,9 +170,6 @@ class NumbersOverlayNode:
                     transparency
                 )
                 result_array[non_white_mask] = blended_pixels
-        else:
-            print("WARNING: No non-white pixels found in numbers image!")
-            print(f"Numbers array sample values: {numbers_array[:5, :5, 0] if numbers_array.size > 0 else 'empty'}")
 
         # Convert back to PIL Image and then to tensor
         result_pil = Image.fromarray(result_array)
@@ -265,19 +239,11 @@ class NumbersOverlayAdvancedNode:
 
     def tensor_to_pil(self, tensor):
         """Convert ComfyUI tensor to PIL Image"""
-        if len(tensor.shape) == 4:
-            tensor = tensor[0]
-        tensor = torch.clamp(tensor, 0, 1)
-        np_image = (tensor.cpu().numpy() * 255).astype(np.uint8)
-        return Image.fromarray(np_image)
+        return tensor_to_pil(tensor)
 
     def pil_to_tensor(self, pil_image):
         """Convert PIL Image to ComfyUI tensor format"""
-        np_image = np.array(pil_image).astype(np.float32) / 255.0
-        if len(np_image.shape) == 2:
-            np_image = np.stack([np_image] * 3, axis=2)
-        tensor = torch.from_numpy(np_image).unsqueeze(0)
-        return tensor
+        return pil_to_tensor(pil_image)
 
     def mask_to_tensor(self, mask_array):
         """Convert mask array to ComfyUI mask tensor"""
@@ -292,7 +258,6 @@ class NumbersOverlayAdvancedNode:
         try:
             return tuple(int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
         except (ValueError, IndexError):
-            print(f"Invalid hex color: {hex_color}, using white instead")
             return (255, 255, 255)
 
     def apply_outline(self, mask, outline_width):
@@ -306,9 +271,6 @@ class NumbersOverlayAdvancedNode:
 
     def create_numbers_mask(self, numbers_array, white_threshold):
         """Create mask for non-white pixels with better debugging"""
-        print(f"Creating mask - Array shape: {numbers_array.shape}, dtype: {numbers_array.dtype}")
-        print(f"Array min/max: {numbers_array.min()}/{numbers_array.max()}")
-        print(f"White threshold: {white_threshold}")
 
         # Create mask for non-white pixels
         if len(numbers_array.shape) == 3 and numbers_array.shape[2] == 3:
@@ -318,7 +280,6 @@ class NumbersOverlayAdvancedNode:
         else:
             non_white_mask = np.any(numbers_array < white_threshold, axis=-1)
 
-        print(f"Mask created - Non-white pixels: {np.sum(non_white_mask)} out of {non_white_mask.size}")
 
         return non_white_mask
 
@@ -338,7 +299,6 @@ class NumbersOverlayAdvancedNode:
         if numbers_pil.mode != 'RGB':
             numbers_pil = numbers_pil.convert('RGB')
 
-        print(f"Advanced overlay - Input: {input_pil.size}, Numbers: {numbers_pil.size}")
 
         # Scale numbers image if needed
         if auto_scale and numbers_pil.size != input_pil.size:
@@ -350,7 +310,6 @@ class NumbersOverlayAdvancedNode:
             }
             scaling_filter = scaling_methods.get(scaling_method, Image.Resampling.LANCZOS)
             numbers_pil = numbers_pil.resize(input_pil.size, scaling_filter)
-            print(f"Scaled numbers image to: {numbers_pil.size}")
 
         # Convert to numpy arrays
         input_array = np.array(input_pil)
@@ -358,13 +317,11 @@ class NumbersOverlayAdvancedNode:
 
         # Ensure arrays match in size
         if numbers_array.shape[:2] != input_array.shape[:2]:
-            print(f"Size mismatch - Input: {input_array.shape}, Numbers: {numbers_array.shape}")
             # Resize numbers array to match input
             from PIL import Image as PILImage
             numbers_pil_temp = PILImage.fromarray(numbers_array)
             numbers_pil_temp = numbers_pil_temp.resize((input_array.shape[1], input_array.shape[0]), PILImage.Resampling.LANCZOS)
             numbers_array = np.array(numbers_pil_temp)
-            print(f"Resized numbers array to: {numbers_array.shape}")
 
         # Create mask for non-white pixels
         non_white_mask = self.create_numbers_mask(numbers_array, white_threshold)
@@ -382,7 +339,6 @@ class NumbersOverlayAdvancedNode:
                 external_mask = cv2.resize(external_mask.astype(np.uint8),
                                            (non_white_mask.shape[1], non_white_mask.shape[0])) > 0.5
             non_white_mask = non_white_mask & external_mask
-            print(f"Applied external mask, remaining pixels: {np.sum(non_white_mask)}")
 
         # Create result image
         result_array = input_array.copy()
@@ -391,18 +347,14 @@ class NumbersOverlayAdvancedNode:
         if outline_width > 0 and outline_only_mask is not None:
             outline_rgb = self.hex_to_rgb(outline_color)
             result_array[outline_only_mask] = outline_rgb
-            print(f"Applied outline to {np.sum(outline_only_mask)} pixels")
 
         # Color replacement if specified
         if numbers_color != "auto" and numbers_color.startswith('#'):
             new_color = self.hex_to_rgb(numbers_color)
             numbers_array[non_white_mask] = new_color
-            print(f"Applied color replacement: {new_color}")
 
         # Apply overlay
         if np.any(non_white_mask):
-            print(f"Applying overlay to {np.sum(non_white_mask)} pixels with transparency {transparency}")
-
             if blend_mode == "replace" and transparency == 1.0:
                 result_array[non_white_mask] = numbers_array[non_white_mask]
             else:
@@ -412,8 +364,6 @@ class NumbersOverlayAdvancedNode:
                         input_array[non_white_mask, i] * (1 - transparency) +
                         numbers_array[non_white_mask, i] * transparency
                     ).astype(np.uint8)
-        else:
-            print("WARNING: No pixels to overlay after all masking operations!")
 
         # Convert results back to tensors
         result_pil = Image.fromarray(result_array)
@@ -426,15 +376,3 @@ class NumbersOverlayAdvancedNode:
         mask_tensor = self.mask_to_tensor(final_mask)
 
         return (result_tensor, mask_tensor)
-
-
-# Node registration for ComfyUI
-NODE_CLASS_MAPPINGS = {
-    "NumbersOverlayNode": NumbersOverlayNode,
-    "NumbersOverlayAdvancedNode": NumbersOverlayAdvancedNode
-}
-
-NODE_DISPLAY_NAME_MAPPINGS = {
-    "NumbersOverlayNode": "Numbers Overlay",
-    "NumbersOverlayAdvancedNode": "Numbers Overlay (Advanced)"
-}

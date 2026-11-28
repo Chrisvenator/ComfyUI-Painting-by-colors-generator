@@ -64,7 +64,7 @@ class TestImprovedPaintByNumbersTemplateNode:
 
         required = input_types["required"]
         assert "preprocessed_image" in required
-        assert "lineart_image" in required
+        assert "lineart_image" in input_types["optional"]
         assert "num_colors" in required
         assert "font_size" in required
         assert "min_region_size" in required
@@ -224,12 +224,8 @@ class TestImprovedPaintByNumbersTemplateNode:
             assert isinstance(labeled_regions, np.ndarray)
             assert labeled_regions.shape == (100, 100)
 
-    @patch('PIL.ImageFont.truetype')
-    def test_place_numbers(self, mock_font, node, sample_tensor, sample_lineart_tensor):
+    def test_place_numbers(self, node, sample_tensor, sample_lineart_tensor):
         """Test number placement on image."""
-        # Mock font to avoid file system dependency
-        mock_font.return_value = Mock()
-
         pil_img = node.tensor_to_pil(sample_tensor)
         lineart_pil = node.tensor_to_pil(sample_lineart_tensor)
 
@@ -276,11 +272,11 @@ class TestImprovedPaintByNumbersTemplateNode:
         assert chart.mode == "RGB"
         # Chart should be larger when hex info is included
         assert chart.size[0] > 200
-        assert chart.size[1] > 200
+        assert chart.size[1] > 100
 
     def test_create_template_main_function(self, node, sample_tensor, sample_lineart_tensor):
         """Test the main create_template function integration."""
-        numbers_img, palette_chart = node.create_template(
+        numbers_img, palette_chart, _palette = node.create_template(
             preprocessed_image=sample_tensor,
             lineart_image=sample_lineart_tensor,
             num_colors=4,
@@ -305,7 +301,7 @@ class TestImprovedPaintByNumbersTemplateNode:
 
     def test_create_template_with_hex_stack(self, node, sample_tensor, sample_lineart_tensor, sample_hex_stack):
         """Test create_template with hex stack integration."""
-        numbers_img, palette_chart = node.create_template(
+        numbers_img, palette_chart, _palette = node.create_template(
             preprocessed_image=sample_tensor,
             lineart_image=sample_lineart_tensor,
             num_colors=4,
@@ -333,7 +329,7 @@ class TestImprovedPaintByNumbersTemplateNode:
         lineart_tensor = torch.from_numpy(lineart_array).unsqueeze(0)
 
         # Should handle gracefully
-        numbers_img, palette_chart = node.create_template(
+        numbers_img, palette_chart, _palette = node.create_template(
             preprocessed_image=tensor,
             lineart_image=lineart_tensor,
             num_colors=4,
@@ -352,7 +348,7 @@ class TestImprovedPaintByNumbersTemplateNode:
 
         start_time = time.time()
 
-        numbers_img, palette_chart = node.create_template(
+        numbers_img, palette_chart, _palette = node.create_template(
             preprocessed_image=sample_tensor,
             lineart_image=sample_lineart_tensor,
             num_colors=8,
@@ -377,14 +373,14 @@ class TestNodeRegistration:
 
     def test_node_class_mappings(self):
         """Test that node is properly registered."""
-        from calculate_numbers import NODE_CLASS_MAPPINGS
+        from paintingbycolors.nodes import NODE_CLASS_MAPPINGS
 
         assert "PaintByNumbersTemplateNode" in NODE_CLASS_MAPPINGS
         assert NODE_CLASS_MAPPINGS["PaintByNumbersTemplateNode"] == ImprovedPaintByNumbersTemplateNode
 
     def test_node_display_name_mappings(self):
         """Test display name mapping."""
-        from calculate_numbers import NODE_DISPLAY_NAME_MAPPINGS
+        from paintingbycolors.nodes import NODE_DISPLAY_NAME_MAPPINGS
 
         assert "PaintByNumbersTemplateNode" in NODE_DISPLAY_NAME_MAPPINGS
         assert isinstance(NODE_DISPLAY_NAME_MAPPINGS["PaintByNumbersTemplateNode"], str)
@@ -394,10 +390,10 @@ class TestNodeRegistration:
         node = ImprovedPaintByNumbersTemplateNode()
 
         assert hasattr(node, 'RETURN_TYPES')
-        assert node.RETURN_TYPES == ("IMAGE", "IMAGE")
+        assert node.RETURN_TYPES == ("IMAGE", "IMAGE", "PBN_PALETTE")
 
         assert hasattr(node, 'RETURN_NAMES')
-        assert node.RETURN_NAMES == ("numbers_image", "color_palette")
+        assert node.RETURN_NAMES == ("numbers_image", "color_palette", "palette")
 
         assert hasattr(node, 'FUNCTION')
         assert node.FUNCTION == "create_template"

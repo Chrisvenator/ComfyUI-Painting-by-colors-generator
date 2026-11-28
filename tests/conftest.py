@@ -1,19 +1,25 @@
-import os
-import sys, pathlib
-ROOT = pathlib.Path(__file__).resolve().parents[1]   # Projekt-Root
-SRC  = ROOT / "src"
-sys.path.insert(0, str(SRC))
-
-
-from paintingbycolors.hex_stack import HexStackNode
+import importlib
+import pathlib
+import sys
 
 import numpy as np
 import pytest
 
-# Add the parent directory to sys.path to import the nodes
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+# Make `src/` importable so `paintingbycolors` resolves to the real package
+# (the repo root also has an __init__.py that ComfyUI loads, which would shadow it).
+SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))
 
-from paintingbycolors.hex_stack import HexStackNode
+# Tests import node modules by their bare names (e.g. `import calculate_numbers`).
+for _name in ("calculate_numbers", "hex_stack", "paste_numbers_on_image", "preprocessor",
+              "color_legend", "region_lineart", "utils", "color_science", "palette_algorithms", "regions",
+              "advanced_preprocessor", "paint_mixer"):
+    try:
+        sys.modules.setdefault(_name, importlib.import_module(f"paintingbycolors.{_name}"))
+    except ModuleNotFoundError:
+        pass
+
+from paintingbycolors.hex_stack import HexStackNode  # noqa: E402
 
 
 @pytest.fixture
@@ -47,7 +53,7 @@ def valid_hex_colors():
     """Clean list of valid hex colors for expected results"""
     return [
         "#FFFFFF", "#F6D300", "#F88A00", "#E53935",
-        "#EF5AA9", "#C2187E", "#7E3F98", "#AABBCC", "#DDEEFF"
+        "#EF5AA9", "#C2187E", "#7E3F98", "#AABBCC", "#DDEEFF", "#123456"
     ]
 
 
@@ -63,7 +69,8 @@ def expected_rgb_colors():
         [194, 24, 126],   # #C2187E
         [126, 63, 152],   # #7E3F98
         [170, 187, 204],  # #ABC -> #AABBCC
-        [221, 238, 255]   # #def -> #DDEEFF
+        [221, 238, 255],  # #def -> #DDEEFF
+        [18, 52, 86],     # 123456 (bare 6-digit code)
     ], dtype=np.float32)
 
 

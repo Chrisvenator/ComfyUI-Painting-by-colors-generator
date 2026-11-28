@@ -1,7 +1,9 @@
-import torch
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 import re
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .utils import load_font, pil_to_tensor
 
 
 class HexStackNode:
@@ -26,45 +28,39 @@ class HexStackNode:
     FUNCTION = "create_hex_stack"
     CATEGORY = "image/artistic"
 
-    def parse_hex_colors(self, hex_string):
-        """Parse hex colors from string input"""
-        # Split by lines and clean up
-        lines = hex_string.strip().split('\n')
-        hex_colors = []
-        rgb_colors = []
+    # A hex code is a standalone token: "#RGB", "#RRGGBB" or a bare "RRGGBB".
+    # It must not be glued to other hex/word characters (so "#1234567" or "#12345" are rejected).
+    _HEX_PATTERN = re.compile(r"(?<![0-9A-Za-z#])(?:#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})|([0-9A-Fa-f]{6}))(?![0-9A-Za-z])")
 
-        # Regex pattern for hex colors
-        hex_pattern = re.compile(r'#?([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})')
+    def parse_hex_entries(self, hex_string):
+        """Parse lines into (hex_colors, rgb_colors, names).
 
-        for line in lines:
+        Each line may contain one color, optionally followed by a paint name, e.g.
+        ``#E53935 Cadmium Red`` or ``#0062B8 - Ultramarine``. Text after the code becomes the name.
+        """
+        hex_colors, rgb_colors, names = [], [], []
+        for line in hex_string.splitlines():
             line = line.strip()
             if not line:
                 continue
+            match = self._HEX_PATTERN.search(line)
+            if not match:
+                continue
+            hex_color = match.group(1) or match.group(2)
+            if len(hex_color) == 3:
+                hex_color = "".join(c * 2 for c in hex_color)
+            hex_colors.append(f"#{hex_color.upper()}")
+            rgb_colors.append([int(hex_color[i:i + 2], 16) for i in (0, 2, 4)])
+            name = line[match.end():].strip().lstrip("-:=|,;").strip()
+            if name.startswith("(") and name.endswith(")"):
+                name = name[1:-1].strip()
+            names.append(name or None)
+        return hex_colors, np.array(rgb_colors, dtype=np.float32).reshape(-1, 3), names
 
-            # Find hex color in the line
-            match = hex_pattern.search(line)
-            if match:
-                hex_color = match.group(1)
-
-                # Convert 3-digit hex to 6-digit
-                if len(hex_color) == 3:
-                    hex_color = ''.join([c * 2 for c in hex_color])
-
-                # Add # prefix if not present
-                formatted_hex = f"#{hex_color.upper()}"
-
-                # Convert to RGB
-                try:
-                    r = int(hex_color[0:2], 16)
-                    g = int(hex_color[2:4], 16)
-                    b = int(hex_color[4:6], 16)
-
-                    hex_colors.append(formatted_hex)
-                    rgb_colors.append([r, g, b])
-                except ValueError:
-                    continue
-
-        return hex_colors, np.array(rgb_colors, dtype=np.float32)
+    def parse_hex_colors(self, hex_string):
+        """Parse hex colors from string input. Returns (hex_colors, rgb_colors)."""
+        hex_colors, rgb_colors, _ = self.parse_hex_entries(hex_string)
+        return hex_colors, rgb_colors
 
     def create_color_preview(self, hex_colors, rgb_colors):
         """Create a visual preview of the color stack"""
@@ -72,10 +68,7 @@ class HexStackNode:
             # Return empty white image if no colors
             img = Image.new('RGB', (400, 100), (255, 255, 255))
             draw = ImageDraw.Draw(img)
-            try:
-                font = ImageFont.truetype("arial.ttf", 16)
-            except:
-                font = ImageFont.load_default()
+            font = load_font(16)
             draw.text((10, 40), "No valid colors found", fill=(0, 0, 0), font=font)
             return img
 
@@ -95,11 +88,8 @@ class HexStackNode:
         draw = ImageDraw.Draw(img)
 
         # Load fonts
-        try:
-            title_font = ImageFont.truetype("arial.ttf", 18)
-            hex_font = ImageFont.truetype("arial.ttf", 10)
-        except:
-            title_font = hex_font = ImageFont.load_default()
+        title_font = load_font(18)
+        hex_font = load_font(10)
 
         # Title
         title = f"Hex Color Stack ({len(hex_colors)} colors)"
@@ -121,7 +111,6 @@ class HexStackNode:
                            fill=rgb_tuple, outline=(0, 0, 0), width=1)
 
             # Draw hex label
-            text_color = (255, 255, 255) if sum(rgb_tuple) / 3 < 128 else (0, 0, 0)
             text_bbox = draw.textbbox((0, 0), hex_color, font=hex_font)
             text_x = x + (swatch_size - (text_bbox[2] - text_bbox[0])) // 2
             text_y = y + swatch_size + 2
@@ -131,21 +120,18 @@ class HexStackNode:
 
     def pil_to_tensor(self, pil_image):
         """Convert PIL Image to ComfyUI tensor format"""
-        np_image = np.array(pil_image).astype(np.float32) / 255.0
-        if len(np_image.shape) == 2:
-            np_image = np.stack([np_image] * 3, axis=2)
-        tensor = torch.from_numpy(np_image).unsqueeze(0)
-        return tensor
+        return pil_to_tensor(pil_image)
 
     def create_hex_stack(self, hex_colors, show_preview):
         """Create hex stack data structure"""
         # Parse the hex colors
-        hex_list, rgb_array = self.parse_hex_colors(hex_colors)
+        hex_list, rgb_array, names = self.parse_hex_entries(hex_colors)
 
         # Create hex stack data structure
         hex_stack = {
             'hex_colors': hex_list,
             'rgb_colors': rgb_array,
+            'names': names,
             'count': len(hex_list)
         }
 
@@ -156,22 +142,9 @@ class HexStackNode:
             # Create minimal preview
             preview_img = Image.new('RGB', (200, 50), (240, 240, 240))
             draw = ImageDraw.Draw(preview_img)
-            try:
-                font = ImageFont.truetype("arial.ttf", 14)
-            except:
-                font = ImageFont.load_default()
+            font = load_font(14)
             draw.text((10, 15), f"{len(hex_list)} colors loaded", fill=(0, 0, 0), font=font)
 
         preview_tensor = self.pil_to_tensor(preview_img)
 
         return (hex_stack, preview_tensor)
-
-
-# Node registration
-NODE_CLASS_MAPPINGS = {
-    "HexStackNode": HexStackNode
-}
-
-NODE_DISPLAY_NAME_MAPPINGS = {
-    "HexStackNode": "Hex Color Stack"
-}
